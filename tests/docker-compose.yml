@@ -1,0 +1,34 @@
+# Test environment: `make test-docker`
+services:
+  mariadb:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: rootpw
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      retries: 30
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: pgpw
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+  runner:
+    build: ./integration
+    volumes:
+      - ..:/src:ro
+    environment:
+      MYSQL_HOST: mariadb
+      MYSQL_ROOT_PASSWORD: rootpw
+      PG_HOST: postgres
+      PG_PASSWORD: pgpw
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
