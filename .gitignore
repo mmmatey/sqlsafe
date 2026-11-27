@@ -1,0 +1,9 @@
+# secrets and local config
+.env
+*.env
+!.env.example
+*.pass
+# runtime
+*.log
+*.part
+/tmp/
