@@ -1,0 +1,14 @@
+# /etc/systemd/system/sqlsafe.timer
+# Alternative to `sqlsafe cron install`, supports a time zone on every distro (systemd >= 235).
+#   systemctl daemon-reload && systemctl enable --now sqlsafe.timer
+#   systemctl list-timers sqlsafe.timer
+[Unit]
+Description=Run sqlsafe backups at 04:00 and 23:00
+
+[Timer]
+OnCalendar=*-*-* 04,23:00:00 Europe/Ljubljana
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

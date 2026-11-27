@@ -1,0 +1,13 @@
+# /etc/systemd/system/sqlsafe.service
+[Unit]
+Description=sqlsafe database backup
+Wants=network-online.target
+After=network-online.target mariadb.service mysqld.service postgresql.service
+
+[Service]
+Type=oneshot
+Environment=SQLSAFE_QUIET=1
+ExecStart=/usr/local/bin/sqlsafe --env /etc/sqlsafe/sqlsafe.env run
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
