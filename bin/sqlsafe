@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# sqlsafe - SQL database backups for Linux servers
+# Usage: sqlsafe [--env FILE] [-q] <command> [args]   (see `sqlsafe help`)
+
+set -o pipefail
+
+_sqlsafe_self=$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")
+# shellcheck source=../lib/sqlsafe.sh
+. "$(dirname "$_sqlsafe_self")/../lib/sqlsafe.sh" || exit 1
+SQLSAFE_BIN=$_sqlsafe_self
+
+usage() {
+  cat <<EOF
+sqlsafe $SQLSAFE_VERSION - SQL database backups for Linux servers
+
+Usage: sqlsafe [options] <command> [args]
+
+Commands:
+  run                   Run one backup now (dump, upload, retention, notify)
+  check                 Validate config and test database, storage and notifier setup
+  config                Print the effective configuration (secrets masked)
+  list                  List local backups
+  restore FILE [--yes]  Restore a backup file into the database (destructive!)
+  notify-test           Send a test notification to every configured notifier
+  dropbox-auth [--write]
+                        Get a permanent Dropbox refresh token (--write saves it to the env file)
+  cron install|remove|show
+                        Manage the /etc/cron.d schedule (SQLSAFE_SCHEDULE, SQLSAFE_TZ)
+  version               Print the version
+  help                  Show this help
+
+Options:
+  -e, --env FILE        Config file (default: \$SQLSAFE_ENV, ./.env, /etc/sqlsafe/sqlsafe.env)
+  -q, --quiet           Do not print log lines to stderr (still written to SQLSAFE_LOG_FILE)
+  -h, --help            Show help
+  -V, --version         Show version
+
+Docs: $SQLSAFE_HOME/README.md
+EOF
+}
+
+die() {
+  printf 'sqlsafe: %s\n' "$*" >&2
+  exit 1
+}
+
+ok() { printf '  \033[32m✔\033[0m %s\n' "$*"; }
+bad() { printf '  \033[31m✘\033[0m %s\n' "$*"; }
+
+cmd_check() {
+  local rc=0 s n out
+  echo "Configuration: ${SQLSAFE_ENV_FILE:-<environment only>}"
+  if sqlsafe_validate 2>/dev/null; then
+    ok "configuration valid"
+  else
+    SQLSAFE_QUIET=0 sqlsafe_validate || true
+    bad "configuration invalid (see errors above)"
+    return 1
+  fi
+
+  if mkdir -p "$SQLSAFE_BACKUP_DIR" 2>/dev/null && [ -w "$SQLSAFE_BACKUP_DIR" ]; then
+    ok "backup dir writable: $SQLSAFE_BACKUP_DIR ($(sqlsafe_disk_free "$SQLSAFE_BACKUP_DIR"))"
+  else
+    bad "backup dir not writable: $SQLSAFE_BACKUP_DIR"
+    rc=1
+  fi
+
+  if sqlsafe_db_prepare && out=$("sqlsafe_db_${SQLSAFE_DB_ENGINE}_check" 2>&1); then
+    ok "database connection ($SQLSAFE_DB_ENGINE $(printf '%s' "$out" | head -1))"
+    if [ "$SQLSAFE_DUMP_MODE" = per-db ] || [ "$SQLSAFE_DB_DATABASES" != all ]; then
+      out=$(sqlsafe_targets 2>/dev/null | cut -f1 | tr '\n' ' ')
+      ok "databases to back up: ${out/__ALL__/$SQLSAFE_DB_DATABASES}"
+    fi
+  else
+    bad "database connection failed: $(printf '%s' "$out" | head -c 300)"
+    rc=1
+  fi
+
+  for s in $SQLSAFE_STORAGE; do
+    if ! sqlsafe__has_fn "sqlsafe_storage_${s}_check"; then
+      ok "storage $s (no check available)"
+    elif "sqlsafe_storage_${s}_check" 2>/dev/null; then
+      ok "storage $s reachable"
+    else
+      bad "storage $s: ${SQLSAFE__LAST_ERROR:-check failed}"
+      rc=1
+    fi
+  done
+
+  for n in $SQLSAFE_NOTIFY; do
+    ok "notifier $n configured (use 'sqlsafe notify-test' to send a test)"
+  done
+  [ -n "$SQLSAFE_NOTIFY" ] || echo "  - no notifiers configured (SQLSAFE_NOTIFY)"
+
+  if [ -f "$(sqlsafe_cron_file)" ]; then
+    ok "schedule installed: $(sqlsafe_cron_file)"
+  else
+    echo "  - no schedule installed (sqlsafe cron install)"
+  fi
+  return $rc
+}
+
+cmd_list() {
+  [ -d "$SQLSAFE_BACKUP_DIR" ] || { echo "no backups in $SQLSAFE_BACKUP_DIR"; return 0; }
+  find "$SQLSAFE_BACKUP_DIR" -mindepth 2 -type f -name '*.sql*' ! -name '*.part' \
+    -printf '%TY-%Tm-%Td %TH:%TM\t%s\t%P\n' | sort |
+    while IFS=$'\t' read -r when size path; do
+      printf '%s  %8s  %s\n' "$when" "$(sqlsafe_human_size "$size")" "$path"
+    done
+}
+
+cmd_restore() {
+  local file="" yes=0 a answer
+  for a in "$@"; do
+    case $a in
+      --yes | -y) yes=1 ;;
+      -*) die "restore: unknown option $a" ;;
+      *) file=$a ;;
+    esac
+  done
+  [ -n "$file" ] || die "usage: sqlsafe restore FILE [--yes]"
+  [ -r "$file" ] || die "cannot read $file"
+  sqlsafe_validate >/dev/null 2>&1 || true
+  if [ $yes != 1 ]; then
+    printf 'Restore %s into %s at %s?\nThis can overwrite existing databases. Type "yes" to continue: ' \
+      "$file" "$SQLSAFE_DB_ENGINE" "${SQLSAFE_DB_HOST:-${SQLSAFE_DB_SOCKET:-local server}}"
+    read -r answer
+    [ "$answer" = yes ] || die "aborted"
+  fi
+  sqlsafe_db_prepare || exit 1
+  sqlsafe_info "restoring $file"
+  if sqlsafe_decode_stream "$file" | "sqlsafe_db_${SQLSAFE_DB_ENGINE}_restore"; then
+    sqlsafe_info "restore finished"
+  else
+    sqlsafe_error "restore failed"
+    return 1
+  fi
+}
+
+cmd_notify_test() {
+  [ -n "$SQLSAFE_NOTIFY" ] || die "no notifiers configured (set SQLSAFE_NOTIFY, e.g. email or webhook)"
+  local n
+  for n in $SQLSAFE_NOTIFY; do
+    if sqlsafe__has_fn "sqlsafe_notify_${n}_validate"; then
+      "sqlsafe_notify_${n}_validate" || exit 1
+    fi
+  done
+  sqlsafe__reset_result
+  SQLSAFE_RESULT_LABEL=test
+  sqlsafe_notify test
+}
+
+cmd_dropbox_auth() {
+  local write=0 code rt
+  [ "${1:-}" = --write ] && write=1
+  [ -n "${SQLSAFE_DROPBOX_APP_KEY:-}" ] && [ -n "${SQLSAFE_DROPBOX_APP_SECRET:-}" ] ||
+    die "set SQLSAFE_DROPBOX_APP_KEY and SQLSAFE_DROPBOX_APP_SECRET first (Dropbox App Console > your app > Settings)"
+  printf '1. Open this URL in a browser and click "Allow":\n\n   %s\n\n' "$(sqlsafe_dropbox_authorize_url)"
+  printf '2. Paste the authorization code here: '
+  read -r code
+  [ -n "$code" ] || die "no code entered"
+  rt=$(sqlsafe_dropbox_exchange_code "$code") || exit 1
+  if [ $write = 1 ]; then
+    [ -n "${SQLSAFE_ENV_FILE:-}" ] || die "no env file loaded, cannot --write"
+    sqlsafe_env_set "$SQLSAFE_ENV_FILE" SQLSAFE_DROPBOX_REFRESH_TOKEN "$rt" || die "could not write $SQLSAFE_ENV_FILE"
+    echo "Saved SQLSAFE_DROPBOX_REFRESH_TOKEN to $SQLSAFE_ENV_FILE"
+  else
+    printf '\nAdd this line to your env file:\n\nSQLSAFE_DROPBOX_REFRESH_TOKEN="%s"\n' "$rt"
+  fi
+}
+
+cmd_cron() {
+  local env=${SQLSAFE_ENV_FILE:-}
+  case ${1:-show} in
+    install)
+      [ -n "$env" ] || die "cron install needs a config file (--env FILE)"
+      sqlsafe_validate || die "fix the configuration first (sqlsafe check)"
+      sqlsafe_cron_install "$SQLSAFE_BIN" "$env"
+      ;;
+    remove) sqlsafe_cron_remove ;;
+    show)
+      if [ -f "$(sqlsafe_cron_file)" ]; then
+        cat "$(sqlsafe_cron_file)"
+      else
+        echo "# not installed; 'sqlsafe cron install' would write $(sqlsafe_cron_file):"
+        sqlsafe_cron_render "$SQLSAFE_BIN" "${env:-/etc/sqlsafe/sqlsafe.env}"
+      fi
+      ;;
+    *) die "usage: sqlsafe cron install|remove|show" ;;
+  esac
+}
+
+main() {
+  local env_file=""
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -e | --env) [ $# -ge 2 ] || die "$1 needs a file"; env_file=$2; shift 2 ;;
+      --env=*) env_file=${1#--env=}; shift ;;
+      -q | --quiet) SQLSAFE_QUIET=1; shift ;;
+      -h | --help) usage; exit 0 ;;
+      -V | --version) echo "sqlsafe $SQLSAFE_VERSION"; exit 0 ;;
+      --) shift; break ;;
+      -*) die "unknown option: $1 (see sqlsafe help)" ;;
+      *) break ;;
+    esac
+  done
+  local cmd=${1:-help}
+  [ $# -gt 0 ] && shift
+
+  case $cmd in
+    help) usage; exit 0 ;;
+    version) echo "sqlsafe $SQLSAFE_VERSION"; exit 0 ;;
+  esac
+
+  sqlsafe_init "$env_file" || exit 1
+  trap sqlsafe_cleanup EXIT
+
+  case $cmd in
+    run) sqlsafe_run ;;
+    check) cmd_check ;;
+    config) sqlsafe_print_config ;;
+    list) cmd_list ;;
+    restore) cmd_restore "$@" ;;
+    notify-test) cmd_notify_test ;;
+    dropbox-auth) cmd_dropbox_auth "$@" ;;
+    cron) cmd_cron "$@" ;;
+    *) die "unknown command: $cmd (see sqlsafe help)" ;;
+  esac
+}
+
+main "$@"
