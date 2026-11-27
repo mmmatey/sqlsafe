@@ -13,10 +13,10 @@ sqlsafe_storage_dir_validate() {
 }
 
 sqlsafe_storage_dir_check() {
-  mkdir -p "$SQLSAFE_DIR_PATH" && [ -w "$SQLSAFE_DIR_PATH" ] || {
+  if ! { mkdir -p "$SQLSAFE_DIR_PATH" && [ -w "$SQLSAFE_DIR_PATH" ]; }; then
     sqlsafe_error "dir: $SQLSAFE_DIR_PATH is not writable"
     return 1
-  }
+  fi
 }
 
 # sqlsafe_storage_dir_upload LOCAL_FILE RELATIVE_PATH

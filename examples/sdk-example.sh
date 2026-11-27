@@ -3,7 +3,7 @@
 # Backs up only the "shop" database before a deployment and aborts the deploy if it fails.
 set -uo pipefail
 
-# shellcheck source=../lib/sqlsafe.sh
+# shellcheck source=lib/sqlsafe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/sqlsafe.sh"
 
 sqlsafe_init "${1:-/etc/sqlsafe/sqlsafe.env}" || exit 1

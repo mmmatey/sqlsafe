@@ -110,6 +110,7 @@ check "backup run succeeds" "$SQLSAFE" -q --env "$W/mysql1.env" run
 F1=$(find "$W/remote1" -name all_databases.sql.gz | head -1)
 check "file uploaded to dir storage" test -n "$F1"
 check "gzip is valid" gzip -t "$F1"
+# shellcheck disable=SC2016  # literal backticks in the SQL
 check "dump contains itest_a" grep -q 'CREATE DATABASE /\*!32312 IF NOT EXISTS\*/ `itest_a`' <(gzip -dc "$F1")
 webhook_has "webhook got status ok" '"status":"ok"'
 check "password not leaked to log" bash -c "! grep -q '$MYSQL_PW' '$W/sqlsafe.log'"

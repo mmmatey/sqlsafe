@@ -30,11 +30,11 @@ sqlsafe_storage_dropbox_validate() {
     /?*) ;;
     *) sqlsafe_error "SQLSAFE_DROPBOX_ROOT must start with / and not be the Dropbox root"; rc=1 ;;
   esac
-  sqlsafe__is_uint "$SQLSAFE_DROPBOX_CHUNK_MB" && [ "$SQLSAFE_DROPBOX_CHUNK_MB" -ge 1 ] &&
-    [ "$SQLSAFE_DROPBOX_CHUNK_MB" -le 150 ] || {
+  if ! sqlsafe__is_uint "$SQLSAFE_DROPBOX_CHUNK_MB" ||
+    [ "$SQLSAFE_DROPBOX_CHUNK_MB" -lt 1 ] || [ "$SQLSAFE_DROPBOX_CHUNK_MB" -gt 150 ]; then
     sqlsafe_error "SQLSAFE_DROPBOX_CHUNK_MB must be 1-150"
     rc=1
-  }
+  fi
   if [ -n "${SQLSAFE_DROPBOX_ACCESS_TOKEN:-}" ] && [ -z "${SQLSAFE_DROPBOX_REFRESH_TOKEN:-}" ]; then
     sqlsafe_warn "dropbox: using a short-lived access token - it expires within hours; run 'sqlsafe dropbox-auth'"
   fi

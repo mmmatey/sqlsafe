@@ -35,7 +35,7 @@ sqlsafe_folder_name() {
   local f=$SQLSAFE_FOLDER_FORMAT
   local t_date='{date}' t_slot='{slot}' t_time='{time}' t_dt='{datetime}' t_host='{host}'
   f=${f//"$t_date"/$(sqlsafe__date +"$SQLSAFE_DATE_FORMAT")}
-  f=${f//"$t_slot"/$(sqlsafe_slot)}
+  f=${f//"$t_slot"/$(sqlsafe_slot "$(sqlsafe__date +%H)")}
   f=${f//"$t_time"/$(sqlsafe__date +%H-%M)}
   f=${f//"$t_dt"/$(sqlsafe__date +%Y%m%d-%H%M%S)}
   f=${f//"$t_host"/${SQLSAFE_NAME//\//_}}
@@ -44,5 +44,5 @@ sqlsafe_folder_name() {
 
 # Label used in notifications, e.g. "27.11.2026 morning"
 sqlsafe_run_label() {
-  printf '%s %s' "$(sqlsafe__date +"$SQLSAFE_DATE_FORMAT")" "$(sqlsafe_slot_name "$(sqlsafe_slot)")"
+  printf '%s %s' "$(sqlsafe__date +"$SQLSAFE_DATE_FORMAT")" "$(sqlsafe_slot_name "$(sqlsafe_slot "$(sqlsafe__date +%H)")")"
 }

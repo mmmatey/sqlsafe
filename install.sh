@@ -36,7 +36,7 @@ fi
 
 echo "Installing sqlsafe $(cat "$SRC/VERSION") to $PREFIX"
 mkdir -p "$PREFIX" "$BIN_DIR"
-rm -rf "$PREFIX/bin" "$PREFIX/lib"
+rm -rf "${PREFIX:?}/bin" "${PREFIX:?}/lib"
 cp -R "$SRC/bin" "$SRC/lib" "$PREFIX/"
 cp "$SRC/VERSION" "$SRC/.env.example" "$SRC/README.md" "$SRC/LICENSE" "$PREFIX/"
 [ -d "$SRC/docs" ] && cp -R "$SRC/docs" "$PREFIX/"

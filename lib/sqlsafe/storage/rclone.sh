@@ -20,10 +20,11 @@ sqlsafe__rclone() {
 }
 
 sqlsafe_storage_rclone_check() {
-  sqlsafe__rclone mkdir "$SQLSAFE_RCLONE_REMOTE" && sqlsafe__rclone lsf --max-depth 1 "$SQLSAFE_RCLONE_REMOTE" >/dev/null || {
+  if ! { sqlsafe__rclone mkdir "$SQLSAFE_RCLONE_REMOTE" &&
+    sqlsafe__rclone lsf --max-depth 1 "$SQLSAFE_RCLONE_REMOTE" >/dev/null; }; then
     sqlsafe_error "rclone: cannot access $SQLSAFE_RCLONE_REMOTE"
     return 1
-  }
+  fi
 }
 
 sqlsafe_storage_rclone_upload() {

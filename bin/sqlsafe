@@ -5,7 +5,7 @@
 set -o pipefail
 
 _sqlsafe_self=$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")
-# shellcheck source=../lib/sqlsafe.sh
+# shellcheck source=lib/sqlsafe.sh
 . "$(dirname "$_sqlsafe_self")/../lib/sqlsafe.sh" || exit 1
 SQLSAFE_BIN=$_sqlsafe_self
 
@@ -146,15 +146,16 @@ cmd_notify_test() {
     fi
   done
   sqlsafe__reset_result
-  SQLSAFE_RESULT_LABEL=test
+  SQLSAFE_RESULT_LABEL="test"
   sqlsafe_notify test
 }
 
 cmd_dropbox_auth() {
   local write=0 code rt
   [ "${1:-}" = --write ] && write=1
-  [ -n "${SQLSAFE_DROPBOX_APP_KEY:-}" ] && [ -n "${SQLSAFE_DROPBOX_APP_SECRET:-}" ] ||
+  if [ -z "${SQLSAFE_DROPBOX_APP_KEY:-}" ] || [ -z "${SQLSAFE_DROPBOX_APP_SECRET:-}" ]; then
     die "set SQLSAFE_DROPBOX_APP_KEY and SQLSAFE_DROPBOX_APP_SECRET first (Dropbox App Console > your app > Settings)"
+  fi
   printf '1. Open this URL in a browser and click "Allow":\n\n   %s\n\n' "$(sqlsafe_dropbox_authorize_url)"
   printf '2. Paste the authorization code here: '
   read -r code

@@ -1,0 +1,11 @@
+# shellcheck configuration for sqlsafe (run: make lint)
+external-sources=true
+
+# SC2034 (variable appears unused): sqlsafe is a multi-file library. Settings and results
+#   (SQLSAFE_*, SQLSAFE_RESULT_*) are assigned in one file and read in another or by SDK users.
+# SC2317 (command appears unreachable): drivers, hooks and test fakes are called by name at
+#   runtime ("sqlsafe_storage_${name}_upload", "sqlsafe_hook_$name"), which shellcheck can't follow.
+# SC2030/SC2031 (variable modified in a subshell): the test runner isolates every test in a
+#   subshell on purpose.
+# SC2153 (possible misspelling): the dotenv parser tests assign variables dynamically.
+disable=SC2034,SC2317,SC2030,SC2031,SC2153

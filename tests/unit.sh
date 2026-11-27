@@ -561,6 +561,7 @@ test_webhook_payloads() {
   SQLSAFE_WEBHOOK_FORMAT=json
   assert_contains "$(sqlsafe_webhook_payload ok 'S "1"' $'b\nody')" '"status":"ok","name":"testhost","folder":"f","label":"","size_bytes":42,"subject":"S \"1\"","body":"b\nody"'
   SQLSAFE_WEBHOOK_FORMAT=slack
+  # shellcheck disable=SC2016  # literal backticks (Slack code block)
   assert_contains "$(sqlsafe_webhook_payload ok S B)" '{"text":"*S*\n```\nB\n```"}'
   SQLSAFE_WEBHOOK_FORMAT=discord
   assert_contains "$(sqlsafe_webhook_payload ok S B)" '{"content":"**S**'

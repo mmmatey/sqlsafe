@@ -19,8 +19,16 @@ sqlsafe__mysql_find() {
   done
   return 1
 }
-sqlsafe__mysql_dump_bin() { sqlsafe__mysql_find ${SQLSAFE_DB_DUMP_BIN:-mysqldump mariadb-dump}; }
-sqlsafe__mysql_client_bin() { sqlsafe__mysql_find ${SQLSAFE_DB_CLIENT_BIN:-mysql mariadb}; }
+sqlsafe__mysql_dump_bin() {
+  local c
+  read -r -a c <<<"${SQLSAFE_DB_DUMP_BIN:-mysqldump mariadb-dump}"
+  sqlsafe__mysql_find "${c[@]}"
+}
+sqlsafe__mysql_client_bin() {
+  local c
+  read -r -a c <<<"${SQLSAFE_DB_CLIENT_BIN:-mysql mariadb}"
+  sqlsafe__mysql_find "${c[@]}"
+}
 
 sqlsafe__mysql_cnf_value() {
   local v=$1
